@@ -28,6 +28,8 @@
  */
 
 #include "Logger.h"
+#include <sys/time.h>
+#include <ctime>
 
 namespace IO {
 
@@ -100,18 +102,20 @@ namespace IO {
 
     void Logger::timestamp() {
         char buffer[80];
-        auto ms = millis() % 1000;
-        auto tt = time(0);
-        auto timeInfo = localtime(&tt);
+        struct timeval now{};
+        gettimeofday(&now, nullptr);
+        const std::time_t seconds = now.tv_sec;
+        std::tm utc{};
+        gmtime_r(&seconds, &utc);
         snprintf(buffer, sizeof(buffer),
                  "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-                 timeInfo->tm_year + 1900,
-                 timeInfo->tm_mon + 1,
-                 timeInfo->tm_mday,
-                 timeInfo->tm_hour,
-                 timeInfo->tm_min,
-                 timeInfo->tm_sec,
-                 (int)ms);
+                 utc.tm_year + 1900,
+                 utc.tm_mon + 1,
+                 utc.tm_mday,
+                 utc.tm_hour,
+                 utc.tm_min,
+                 utc.tm_sec,
+                 static_cast<int>(now.tv_usec / 1000));
         Serial.printf("[%s] ", buffer);
     }
 

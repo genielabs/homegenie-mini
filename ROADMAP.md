@@ -58,10 +58,13 @@ Implemented on 2026-10-30. Host policy and production-renderer regressions passe
 - [x] Pin all eight C3 environments to espressif32@7.1.3 (Arduino 2.x), retaining current source features and Bluetooth provisioning. Other ESP32 targets keep the default espressif32@~8.0.0; ESP8266 remains on espressif8266@2.6.3. Keep shared compiler flags and accurate C3 SystemInfo platform metadata.
 - Maintainer measured about 126 KB free internal DRAM on the C3 with 7.1.3 and Wi-Fi connected. An 8.0.0 build with Bluetooth excluded still had about 99.5 KB free. The memory regression is not specific to the recent BOOT changes. See [platform policy](docs/build-platforms.md) and the local diagnostic report under artifacts/memory-comparison/.
 - [x] Maintainer confirmed all 46 PlatformIO environments built for 1.2.69, including the mixed-platform matrix. C3 BOOT/WPS/Bluetooth was verified on hardware.
-- [ ] Verify scheduled JavaScript execution on C3 with the pinned platform under the current Smart Light configuration.
+- [ ] Recover enough internal RAM on ESP32-C3 for scheduled JavaScript to control remote modules over HTTP. On 1.2.70 with a single schedule, free DRAM dropped from 92,152 to 6,208 bytes during execution and the connection failed. The same action succeeded on ESP32-S3. Measure free DRAM and the largest free block before JavaScript evaluation and TCP connect, capture the socket error, and verify the remote action on C3 after optimization.
 - [ ] Revisit Arduino 3.x on C3 when measured runtime heap is sufficient. Track SDK initialization/cleanup and IRAM placement; do not assume the entire gap is a BLE leak. A no-Bluetooth build is a diagnostic only, not the production workaround.
 
 ## Future work
+
+- [ ] Support binary API requests over MQTT. Decode Base64 only when `Binary: true` is set and pass the bytes and their length to the API handler. Preserve existing text requests. Test embedded NULs, malformed input, fragmented messages and encrypted traffic.
+- [ ] Remove the 16-bit payload length casts in both `MQTTClient::broadcast` overloads. Check the broker and transport limits and available memory before publishing. Reject oversized messages without truncation. Test 65,535 and 65,536 bytes, including camera frames.
 
 - [ ] Implement the HomeGenie-compatible API for one-time scheduling so clients can schedule and cancel a device action. Verify local execution and removal after execution.
 
