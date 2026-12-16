@@ -49,8 +49,7 @@ namespace Automation {
         void* Child = nullptr; // EvalNode
         void* Parent = nullptr; // EvalNode
         void* Sibling = nullptr; // EvalNode
-        String Expression;
-        char Operator;
+        char Operator = 0;
 
         EvalNode() = default;
         explicit EvalNode(EvalNode* parentNode): EvalNode() {
@@ -76,6 +75,8 @@ namespace Automation {
         static int hasSecondsField(const char* str);
 
     private:
+        static void collect(LinkedList<time_t>&, time_t, time_t, const String&, int);
+        static void evaluate(LinkedList<time_t>&, time_t, time_t, time_t, time_t, String, int);
         static LinkedList<time_t>* evalNodes(EvalNode* currentNode);
         static void getNextOccurrences(LinkedList<time_t>& occurrences, time_t dateStart, time_t dateEnd, const String& cronExpression);
         static void removeWhiteSpaces(String& s);

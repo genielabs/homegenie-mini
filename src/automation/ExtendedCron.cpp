@@ -32,11 +32,6 @@
 
 namespace Automation {
 
-    Schedule* getCustomEvent(const char* eventName) {
-        // TODO: to be implemented
-        return nullptr;
-    }
-
     bool ExtendedCron::IsScheduling(time_t date, String& cronExpression)
     {
         struct tm timeStart;
@@ -76,10 +71,41 @@ namespace Automation {
 
     LinkedList<time_t> ExtendedCron::getScheduling(time_t dateStart, time_t dateEnd, String& cronExpression, int recursionCount)
     {
-        // align input time
-        dateStart = normalizeStartTime(dateStart);
-        dateEnd = normalizeEndTime(dateEnd);
+        LinkedList<time_t> result;
+        collect(result, normalizeStartTime(dateStart), normalizeStartTime(dateEnd), cronExpression, recursionCount);
+        return result;
+    }
 
+    // Use one local calendar day per range, just like IsScheduling. Drain the
+    // expression tree into the caller's list before starting the next day.
+    void ExtendedCron::collect(LinkedList<time_t>& output, time_t first, time_t last,
+                               const String& expression, int depth)
+    {
+        if (first > last) return;
+        if (expression.indexOf('>') < 0 && expression.indexOf('@') < 0) {
+            evaluate(output, first, last, first, last, expression, depth);
+        } else {
+            struct tm local;
+            localtime_r(&first, &local);
+            local.tm_hour = local.tm_min = local.tm_sec = 0;
+            local.tm_isdst = -1;
+            time_t day = mktime(&local);
+            while (day <= last) {
+                ++local.tm_mday;
+                local.tm_isdst = -1;
+                time_t next = mktime(&local);
+                if (next <= day) break;
+                evaluate(output, day, next - 60, first, last, expression, depth);
+                day = next;
+            }
+        }
+        output.sort(occurrencesCompare);
+    }
+
+    void ExtendedCron::evaluate(LinkedList<time_t>& output, time_t dateStart, time_t dateEnd,
+                                time_t first, time_t last, String cronExpression, int recursionCount)
+    {
+        dateEnd = normalizeEndTime(dateEnd);
         // '[' and ']' are just aesthetic alias for '(' and ')'
         cronExpression.replace("[", "(");
         cronExpression.replace("]", ")");
@@ -114,7 +140,8 @@ namespace Automation {
                             //    SourceModule.Scheduler, cronExpression, Properties.SchedulerError,
                             //    JsonConvert.SerializeObject("Unbalanced parenthesis in '" + cronExpression + "'"));
                             // TODO: throw error?  -->  "Unbalanced parenthesis in '" + cronExpression + "'"
-                            return {};
+                            delete rootEvalNode;
+                            return;
                         }
                         break;
 
@@ -154,8 +181,6 @@ namespace Automation {
             if (currentExpression.isEmpty())
                 continue;
 
-            evalNode->Expression = currentExpression;
-
             if (currentExpression.startsWith("#"))
             {
                 // TODO: ...?
@@ -192,39 +217,18 @@ namespace Automation {
                     handleSolarNoon(evalNode, start, dateEnd, addMinutes);
                 } else {
 
-                    // TODO: lookup for user-defined @ events
-
-                    // Check expression from scheduled item with a given name
-                    auto eventItem = getCustomEvent(eventName.c_str());
-                    if (eventItem == nullptr)
-                    {
-                        // TODO: signal error -->  "Unknown event name '" + currentExpression + "'"
-                    }
-                    else if (recursionCount >= EXTENDED_CRON_MAX_EVAL_RECURSION)
-                    {
-                        recursionCount = 0;
-                        // TODO: signal error --> "Too much recursion in expression '" + currentExpression + "'"
-                        eventItem->isEnabled = false;
-                    }
-                    else
-                    {
-                        recursionCount++;
-                        if (eventItem->isEnabled)
-                        {
-                            evalNode->Occurrences = getScheduling(dateStart - (addMinutes * 60),
-                                                                 dateEnd - (addMinutes * 60), eventItem->cronExpression, recursionCount);
-                            if (addMinutes != 0)
-                            {
-                                for (short o = 0; o < evalNode->Occurrences.size(); o++)
-                                {
-                                    evalNode->Occurrences.set(o, evalNode->Occurrences.get(o) + (addMinutes * 60));
-                                }
+                    if (recursionCount < EXTENDED_CRON_MAX_EVAL_RECURSION) {
+                        auto eventItem = Scheduler::find(eventName.c_str());
+                        if (eventItem && eventItem->isEnabled) {
+                            const int offset = addMinutes * 60;
+                            auto& hits = evalNode->Occurrences;
+                            collect(hits, dateStart - offset, normalizeStartTime(dateEnd) - offset,
+                                    eventItem->cronExpression, recursionCount + 1);
+                            if (offset != 0) {
+                                for (int i = 0; i < hits.size(); ++i)
+                                    hits.set(i, hits.get(i) + offset);
                             }
                         }
-
-                        recursionCount--;
-                        if (recursionCount < 0)
-                            recursionCount = 0;
                     }
                 }
             }
@@ -235,34 +239,28 @@ namespace Automation {
         }
 
         auto result = evalNodes(rootEvalNode);
-        auto copy = LinkedList<time_t>();
-        for (int i = 0; i < result->size(); i++) {
-            copy.add(result->get(i));
+        while (result->size()) {
+            const time_t hit = result->shift();
+            if (hit >= first && hit <= last) output.add(hit);
         }
         delete rootEvalNode;
-        copy.sort(occurrencesCompare);
-        return copy;
     }
 
     void ExtendedCron::getNextOccurrences(LinkedList<time_t>& occurrences, time_t dateStart, time_t dateEnd, const String& cronExpression)
     {
 
-        for (time_t ts = dateStart - 1; ts < dateEnd; ts += 60) {
-            cron_expr expr;
-            const char *err = nullptr;
-            memset(&expr, 0, sizeof(expr));
-            cron_parse_expr(cronExpression.c_str(), &expr, &err);
-            if (err) {
-                /* invalid expression */
-            } else {
-                time_t checkTime = ts; // + (Config::TimeZone);
-                time_t next = cron_next(&expr, checkTime);
-                if (next - checkTime == 1) {
-                    occurrences.add(ts + 1);
-                }
-            }
+        cron_expr expr{};
+        const char* err = nullptr;
+        cron_parse_expr(cronExpression.c_str(), &expr, &err);
+        if (err) return;
+        time_t cursor = dateStart - 1;
+        while (cursor < dateEnd) {
+            time_t next = cron_next(&expr, cursor);
+            if (next <= cursor || next > dateEnd) break;
+            // The scheduler samples minute boundaries even with a seconds field.
+            if (next % 60 == 0) occurrences.add(next);
+            cursor = normalizeEndTime(next);
         }
-
     }
 
     LinkedList<time_t>* ExtendedCron::evalNodes(EvalNode* currentNode)
@@ -315,20 +313,20 @@ namespace Automation {
                 {
                     time_t start = occurs->get(occurs->size() - 1); // last
                     time_t end = matchList->get(0); // first
-                    time_t inc = start + 60;
-                    while (end != inc && start != inc)
-                    {
+                    struct tm local;
+                    localtime_r(&start, &local);
+                    local.tm_hour = local.tm_min = local.tm_sec = 0;
+                    local.tm_isdst = -1;
+                    const time_t midnight = mktime(&local);
+                    ++local.tm_mday;
+                    local.tm_isdst = -1;
+                    const time_t tomorrow = mktime(&local);
+                    time_t inc = start;
+                    while (tomorrow > midnight && start >= midnight && start < tomorrow) {
+                        inc += 60;
+                        if (inc >= tomorrow) inc = midnight;
+                        if (inc == end || inc == start) break;
                         occurs->add(inc);
-                        struct tm *tm_struct = localtime(&inc);
-                        if (tm_struct->tm_hour == 23 && tm_struct->tm_min == 59)
-                        {
-                            inc = inc - (23 * 60 * 60); // 23hrs
-                            inc = inc - (59 * 60); // 59min
-                        }
-                        else
-                        {
-                            inc = inc + 60; // move to next minute
-                        }
                     }
                     for (auto o: *matchList) {
                         occurs->add(o);
