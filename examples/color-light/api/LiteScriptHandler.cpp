@@ -82,7 +82,11 @@ namespace Service { namespace API {
     }
 
     Module * LiteScriptHandler::getModule(const char *domain, const char *address) {
-        return module;
+        for (auto candidate : moduleList) {
+            if (candidate->domain.equals(domain) && candidate->address.equals(address))
+                return candidate;
+        }
+        return nullptr;
     }
 
     LinkedList<Module *> * LiteScriptHandler::getModuleList() {

@@ -183,25 +183,22 @@ namespace Automation {
         }
     }
 
-    bool Scheduler::formatLocalMinute(char (&output)[17], const struct tm& local) {
-        // One-time schedules compare fixed-width local dates in chronological order.
-        return snprintf(output, sizeof(output), "%04d-%02d-%02d %02d:%02d",
-                        local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
-                        local.tm_hour, local.tm_min) == 16;
+    void Scheduler::refreshTimeZone() {
+        SchedulerLock lock;
+        for (auto& s : scheduleList) {
+            if (s->oneTime)
+                s->oneTimeDue = ExtendedCron::resolveCivil(s->oneTimeCivil);
+        }
     }
 
     void Scheduler::checkOneTime(time_t now) {
         if (now < Schedule::RTC_SYNC_THRESHOLD || !listener) return;
-        struct tm local;
-        localtime_r(&now, &local);
-        char minute[17];
-        if (!formatLocalMinute(minute, local)) return;
+        const auto minute = ExtendedCron::normalizeStartTime(now);
         SchedulerLock lock;
         for (int i = scheduleList.size() - 1; i >= 0; --i) {
             auto s = scheduleList.get(i);
             if (!s->oneTime) continue;
-            const int cmp = strcmp(s->oneTimeMinute.c_str(), minute);
-            if (s->oneTimeFinished || (!s->oneTimeStarted && cmp < 0)) {
+            if (s->oneTimeFinished || (!s->oneTimeStarted && s->oneTimeDue < minute)) {
                 scheduleList.remove(i);
                 // Started jobs were already removed from the durable snapshot.
                 if (!s->oneTimeStarted && !save()) {
@@ -209,7 +206,7 @@ namespace Automation {
                     continue;
                 }
                 listener->onOneTimeChanged(s->name);
-            } else if (cmp == 0 && s->isEnabled && !s->oneTimeStarted) {
+            } else if (s->oneTimeDue == minute && s->isEnabled && !s->oneTimeStarted) {
                 // Claim durably before dispatch, even if power fails during the script.
                 s->oneTimeStarted = true;
                 if (save()) listener->onSchedule(s.get());
@@ -293,11 +290,16 @@ namespace Automation {
                            &local.tm_hour, &local.tm_min) == 5) {
                     local.tm_year = year - 1900;
                     local.tm_mon = month - 1;
-                    local.tm_isdst = -1;
+                    const time_t civil = ExtendedCron::civilTimestamp(local);
                     char normalized[17];
-                    if (mktime(&local) != (time_t)-1 &&
-                        formatLocalMinute(normalized, local) && stamp == normalized)
-                        schedule->oneTimeMinute = stamp;
+                    if (civil != time_t(-1) && gmtime_r(&civil, &local) &&
+                        snprintf(normalized, sizeof(normalized), "%04d-%02d-%02d %02d:%02d",
+                                 local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                                 local.tm_hour, local.tm_min) == 16 &&
+                        stamp == normalized) {
+                        schedule->oneTimeCivil = civil;
+                        schedule->oneTimeDue = ExtendedCron::resolveCivil(civil);
+                    }
                 }
             }
         }

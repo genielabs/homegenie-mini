@@ -32,10 +32,6 @@ namespace Service { namespace API { namespace devices {
 
         // add properties
         module->setProperty(IOEventPaths::Status_ColorHsb, "0,0,0");
-
-        onSetLevel([this](float l) {
-            color.setColor(color.getTargetHue(), color.getTargetSaturation(), l, getDefaultTransition());
-        });
     }
 
     void ColorLight::loop() {
@@ -84,6 +80,19 @@ namespace Service { namespace API { namespace devices {
 
         color.setColor(h, s, v, transition >= 0 ? transition : getDefaultTransition());
 
+        if (v != 0.0f) onLevel = v;
+        setStatus(v == 0.0f ? SWITCH_STATUS_OFF : SWITCH_STATUS_ON);
+    }
+
+    void ColorLight::setStatus(SwitchStatus state) {
+        // Publish the target once per command, not on every frame of the fade.
+        const float h = color.getTargetHue();
+        const float s = color.getTargetSaturation();
+        const float v = state == SWITCH_STATUS_ON ? onLevel : 0.0f;
+        if (color.getTargetValue() != v) {
+            color.setColor(h, s, v, getDefaultTransition());
+        }
+
         int size = snprintf(nullptr, 0, "%f,%f,%f", h, s, v);
         char eventValue[size + 1];
         sprintf(eventValue, "%f,%f,%f", h, s, v);
@@ -96,14 +105,7 @@ namespace Service { namespace API { namespace devices {
             auto msgColor = std::make_shared<QueuedMessage>(module, IOEventPaths::Status_ColorHsb, String(eventValue).c_str());
             HomeGenie::getInstance()->getEventRouter().signalEvent(msgColor);
         }
-
-        if (v == 0.0f) {
-            setStatus(SWITCH_STATUS_OFF);
-        } else {
-            onLevel = v;
-            setStatus(SWITCH_STATUS_ON);
-        }
-
+        Dimmer::setStatus(state);
     }
 
 }}}

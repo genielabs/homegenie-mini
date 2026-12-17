@@ -35,6 +35,7 @@
 
 #include "defs.h"
 #include "ConfigurationState.h"
+#include "ZoneRule.h"
 
 #ifdef CONFIG_AUTOMATION_SPAWN_FREERTOS_TASK
 #include <FreeRTOSConfig.h>
@@ -67,6 +68,7 @@ const static char CONFIG_KEY_config_once[] = {"system:cfg1"};
 const static char CONFIG_KEY_system_zone_id[] = {"system:zn_id"};
 const static char CONFIG_KEY_system_zone_description[] = {"system:zn_dsc"};
 const static char CONFIG_KEY_system_zone_name[] = {"system:zn_nam"};
+const static char CONFIG_KEY_system_zone_rule[] = {"system:zn_rule"};
 const static char CONFIG_KEY_system_zone_offset[] = {"system:zn_ofs"};
 const static char CONFIG_KEY_system_zone_lat[] = {"system:zn_lat"};
 const static char CONFIG_KEY_system_zone_lng[] = {"system:zn_lng"};
@@ -78,7 +80,8 @@ public:
     String id;
     String description;
     String name;
-    int offset; // minutes
+    String rule;
+    int offset; // fallback in minutes, never overwritten by a seasonal adjustment
     float latitude;
     float longitude;
     ZoneConfig() {
@@ -141,13 +144,31 @@ public:
         return &rtc;
     }
 #endif
-    static void updateTimezone() {
-        int tzo = zone.offset / 60;
-        int tzm = zone.offset % 60;
-        char tz[10] = "";
-        sprintf(tz, "UTC%s%02d:%02d", tzo >= 0 ? "-" : "+", abs(tzo), abs(tzm));
-        setenv("TZ", tz, 1);
+    static bool applyTimezone(const char* rule, int offset) {
+        char fixed[10];
+        if (!rule || !*rule) {
+            if (offset < -14 * 60 || offset > 14 * 60) return false;
+            snprintf(fixed, sizeof(fixed), "UTC%s%02d:%02d",
+                     offset >= 0 ? "-" : "+", abs(offset / 60), abs(offset % 60));
+            rule = fixed;
+        } else if (!ZoneRule::valid(rule)) return false;
+        if (setenv("TZ", rule, 1) != 0) return false;
         tzset();
+        return true;
+    }
+
+    static void updateTimezone() {
+        if (!applyTimezone(zone.rule.c_str(), zone.offset)) {
+            zone.rule = "";
+            applyTimezone("", zone.offset);
+        }
+    }
+
+    static int utcOffset(time_t instant) {
+        if (!zone.rule.length() || instant <= 0) return zone.offset;
+        struct tm local, utc;
+        if (!localtime_r(&instant, &local) || !gmtime_r(&instant, &utc)) return zone.offset;
+        return ZoneRule::difference(local, utc);
     }
 
     static bool isDeviceConfigured() {
@@ -271,6 +292,7 @@ public:
             zone.id = preferences.getString(CONFIG_KEY_system_zone_id, zone.id);
             zone.description = preferences.getString(CONFIG_KEY_system_zone_description, zone.description);
             zone.name = preferences.getString(CONFIG_KEY_system_zone_name, zone.name);
+            zone.rule = preferences.getString(CONFIG_KEY_system_zone_rule, "");
             zone.offset = preferences.getInt(CONFIG_KEY_system_zone_offset, zone.offset);
             zone.latitude = preferences.getFloat(CONFIG_KEY_system_zone_lat, zone.latitude);
             zone.longitude = preferences.getFloat(CONFIG_KEY_system_zone_lng, zone.longitude);

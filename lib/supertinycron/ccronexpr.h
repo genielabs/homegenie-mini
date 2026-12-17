@@ -67,6 +67,10 @@ typedef struct {
 #endif
 } cron_expr;
 
+/* Inspect parsed fields without advancing a local clock across a DST transition. */
+uint8_t cron_get_bit(const uint8_t* bits, int index);
+int cron_matches_day(cron_expr* expr, struct tm* date);
+
 /**
  * Parses specified cron expression.
  *

@@ -69,7 +69,7 @@ namespace Service { namespace API { namespace devices {
     protected:
         SwitchStatus status = SWITCH_STATUS_NOT_SET;
         float onLevel = 1;
-        void setStatus(SwitchStatus s);
+        virtual void setStatus(SwitchStatus s);
     };
 
 }}}

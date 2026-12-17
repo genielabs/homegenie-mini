@@ -130,6 +130,7 @@ namespace Service { namespace API { namespace devices {
             setColorCallback = std::move(callback);
         }
     private:
+        void setStatus(SwitchStatus s) override;
         LightColor color;
         std::function<void(LightColor)> setColorCallback = nullptr;
     };

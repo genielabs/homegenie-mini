@@ -1,6 +1,20 @@
 # Roadmap
 
-Status: 2026-11-09. Release 1.2.69 includes offline Smart Light operation, the two-stage Wi-Fi setup flow, and the optional C2 LED. The maintainer reported 46 successful PlatformIO builds and confirmed provisioning on color-light C3 and Smart Display S3. See [CHANGELOG.md](CHANGELOG.md).
+Updated 2026-12-17. Preparing 1.2.71 with seasonal clock changes and safer PlatformIO uploads.
+
+For the earlier offline Smart Light and Wi-Fi setup work, see the [changelog](CHANGELOG.md). The maintainer reported 46 successful builds for 1.2.69 and confirmed provisioning on color-light C3 and Smart Display S3.
+
+## Local time and location persistence
+
+- [x] TZ2–TZ3. Panel sends a compact POSIX rule during setup or when saving the location. Mini validates it, restores it at boot and reports the current offset in minutes in both `Location.Get` and `System.Info`. NTP and RTC stay in UTC.
+  - Save the location once in an updated Panel after upgrading an existing Mini. Regular connections do not overwrite device settings.
+  - `Location.Set` accepts an optional `timeZoneRule`. An empty string selects the fixed `utcOffset`. Omitting the rule preserves it only when the zone ID is unchanged. The setup command is `#CONFIG:system-zone-rule`.
+  - Zones without compatible recurring rules retain a fixed offset. Save the location again to refresh it or to install updated rules after a time zone database change.
+- [x] TZ4. Mini resolves recurring schedules, one-time events and `Scheduling.ListOccurrences` using the offset on the requested date. A missing wall minute moves forward by the gap. A repeated minute fires on the second occurrence. Matching both a skipped minute and its destination within a cron expression produces one action. Solar offsets remain elapsed minutes.
+  - Host tests cover both 2027 transitions in Rome, the half-hour changes on Lord Howe Island, fixed offsets and reinterpreting a saved date after changing zones. Rome reference timestamps were compared with HomeGenie Server. The C3 build uses 72,180 bytes static RAM and 2,174,302 bytes flash.
+- [x] TZ5. Matrix32 (C3, 1.2.70, 2026-12-17) retained Europe/Rome and its seasonal rule after flashing. Winter, summer and both 2027 transitions matched Server by distinct UTC instant, including two 72-hour previews. Server returned a duplicate for the spring 02:30 and 03:30 collision. Mini returned one occurrence.
+  - A temporary one-time entry without actions expired at the expected local minute. The original schedule list was restored. Reported free heap was about 110 KiB. Transition checks used previews without changing the device clock.
+- [x] Saved Soverato from Panel and checked location persistence on Matrix32 after restart and again after a normal PlatformIO firmware upload. The saved location and four schedules survived the upload. See [the partition layout notes](docs/build-platforms.md).
 
 ## Auxiliary controller LED
 
@@ -63,10 +77,13 @@ Implemented on 2026-10-30. Host policy and production-renderer regressions passe
 
 ## Future work
 
+- [ ] Evaluate low-overhead memory guards for [scheduler previews on ESP32-C3](docs/build-platforms.md#esp32-c3-scheduler-preview-memory-limit) and scheduled JavaScript. For previews, propagate allocation failures, release temporary lists and return an explicit API error without partial results. For scripts, check protected Duktape evaluation results and assess allocation failures during setup and native calls. Test under simulated low memory and measure RAM and flash costs before enabling either guard.
+
 - [ ] Support binary API requests over MQTT. Decode Base64 only when `Binary: true` is set and pass the bytes and their length to the API handler. Preserve existing text requests. Test embedded NULs, malformed input, fragmented messages and encrypted traffic.
 - [ ] Remove the 16-bit payload length casts in both `MQTTClient::broadcast` overloads. Check the broker and transport limits and available memory before publishing. Reject oversized messages without truncation. Test 65,535 and 65,536 bytes, including camera frames.
 
-- [ ] Implement the HomeGenie-compatible API for one-time scheduling so clients can schedule and cancel a device action. Verify local execution and removal after execution.
+- [x] Mini 1.2.70 added persistent one-time scheduling. A temporary event expired on Matrix32 at the expected local minute.
+- [ ] Verify cancellation and removal after an actual device action on Mini hardware.
 
 - [ ] Design Mini notifications interoperable with HomeGenie Panel, reviewing the existing delivery protocol before choosing the Mini API.
 - [ ] Add explicit notification registration/unregistration with a bounded persistent recipient registry and defined handling of obsolete registrations.

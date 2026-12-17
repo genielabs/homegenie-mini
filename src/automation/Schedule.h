@@ -159,8 +159,8 @@ namespace Automation {
         }
 
         bool oneTime = false;
-        // Canonical local date and minute (yyyy-MM-dd HH:mm).
-        String oneTimeMinute;
+        time_t oneTimeCivil = -1; // local date and minute from the wizard
+        time_t oneTimeDue = -1;   // resolved once per location, compared in UTC
         bool oneTimeStarted = false;
         std::atomic<bool> oneTimeFinished{false};
         bool isEnabled = true;

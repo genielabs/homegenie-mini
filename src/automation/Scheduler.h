@@ -77,7 +77,7 @@ namespace Automation {
         };
         // adds or updates a schedule
         static bool addSchedule(Schedule*);
-        static bool formatLocalMinute(char (&output)[17], const struct tm& local);
+        static void refreshTimeZone();
         static void checkOneTime(time_t now);
         static void enableSchedule(const char* name);
         static void disableSchedule(const char* name);

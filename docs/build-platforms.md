@@ -5,6 +5,19 @@ All ESP32-C3 environments explicitly use the shared `esp32_c3` profile pinned to
 `espressif32@7.1.3` (Arduino 2.x). ESP8266 environments remain on their separate
 `espressif8266@2.6.3` platform. S2, S3, C6 and other ESP32 targets keep the default.
 
+## PlatformIO uploads and NVS
+
+The factory layout in `src/partitions.csv` reserves 0x9000 through 0xFFFF
+for NVS. Arduino ESP32 normally uploads `boot_app0.bin` at 0xE000, overwriting
+the last two NVS sectors. The post script `scripts/configure_upload.py` removes
+that image from PlatformIO uploads when it overlaps NVS and the partition table
+has no OTA data partition. Layouts with OTA data keep the initializer.
+
+After building `color-light-c3`, run `python test/upload/test.py` from the
+project root. To check a device, save its location, perform a normal PlatformIO
+upload without erasing flash and compare `Location.Get` before and after.
+Settings lost in previous uploads must be saved again.
+
 ## ESP32-C3 environments
 
 - `default-c3`
@@ -21,6 +34,21 @@ The profile selects platform and compiler flags together so SystemInfo reports
 with the other profiles. GPIO defaults, peripherals, automation, Wi-Fi and
 Bluetooth provisioning remain enabled as before; the workaround changes only
 the C3 build platform, not the firmware's application behavior.
+
+## ESP32-C3 scheduler preview memory limit
+
+On Matrix32 (color-light-c3), a seven-day `Scheduling.ListOccurrences`
+preview of `(* * * * 1,2,3,4,5) ; [ (0 15 * * *) ]` caused an abort and
+reboot. The stack is consistent with heap exhaustion while building the
+intermediate occurrence lists. The weekday filter alone produces 7,200
+minute entries before the intersection reduces the result to five times.
+
+For weekdays at 15:00, use `0 15 * * 1-5`. This returned all five times
+over the same week. For complex expressions, request shorter preview
+windows. A 24-hour preview worked in this test. Available heap and the
+density of each subexpression determine the practical limit, so there is
+no guaranteed safe window. A timeout does not mean there are no matches.
+Avoid automatically retrying the same request after a reset.
 
 ## Why C3 remains on Arduino 2.x
 

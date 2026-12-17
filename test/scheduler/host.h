@@ -1,8 +1,10 @@
 #pragma once
 #include <string>
 #include <ctime>
+#include <cmath>
 #include <cstdlib>
 #ifdef _WIN32
+inline tm* gmtime_r(const time_t* t, tm* out) {return gmtime_s(out,t) ? nullptr : out;}
 inline tm* localtime_r(const time_t* t, tm* out) {return localtime_s(out,t) ? nullptr : out;}
 #endif
 struct String : std::string {
@@ -23,9 +25,12 @@ struct String : std::string {
     }
 };
 namespace Config { struct Zone { double latitude,longitude; }; static Zone zone{}; }
-namespace Utility { inline time_t relativeUtcHoursToLocalTime(double h,time_t day){return day+(time_t)(3600*h);} }
-inline void calcSunriseSunset(int,int,int,double,double,double& rise,double& noon,double& set){
-    rise=6; noon=12; set=18;
+inline int solarCalls=0, solarDate=0;
+inline double riseUtc=6, setUtc=18;
+inline void calcSunriseSunset(int year,int month,int day,double,double,double& noon,double& rise,double& set){
+    ++solarCalls;
+    solarDate=year*10000+month*100+day;
+    rise=riseUtc; noon=12; set=setUtc;
 }
 namespace Automation {
     struct Schedule { String cronExpression; bool isEnabled=true; };

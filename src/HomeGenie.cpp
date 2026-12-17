@@ -116,6 +116,8 @@ namespace Service {
             this->onNetRequest(sender, apiCommand, callback);
         });
 
+        // The scheduler member loads saved events before Config::init() sets TZ.
+        Automation::Scheduler::refreshTimeZone();
         // set scheduler callback
         Automation::Scheduler::setListener(this);
 

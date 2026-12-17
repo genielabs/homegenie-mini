@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Scheduling and local time
+
+- Mini now applies daylight saving changes automatically when a time zone rule is available. Recurring schedules, one-time events and previews use the offset for the date in question.
+- **After upgrading to 1.2.71**, check the city and time zone in Panel 2.0.17 or later and save the location once. A device without a rule continues using its fixed UTC offset. Save again if local time zone rules change.
+- Improve extended cron evaluation, solar calculations and schedule information used by Panel. Use weekday numbers 0 through 6, starting with Sunday.
+- Preserve stored settings on normal PlatformIO uploads to affected ESP32 layouts. Previously lost settings must be entered again. See [upload details](docs/build-platforms.md).
+- Resolve Smart Light script modules by domain and address. Button events on B1 and B2 can appear as separate sensors on HomeGenie Server.
+- Use consistent UTC timestamps with milliseconds in logs.
+
+**ESP32-C3 limitation.** Long previews of dense composite expressions can exhaust memory and restart the device. Prefer a simple expression such as `0 15 * * 1-5` for weekdays at 15:00. See [preview limits](docs/build-platforms.md#esp32-c3-scheduler-preview-memory-limit).
+
+## Earlier changes through 1.2.70
+
 - Hide Smart Display Restore Config during temporary BOOT 1/BOOT 2 setup; retain it for persistent on-screen Reconfigure. Temporary setup exits through an ordinary reset or power cycle.
 
 - Harden Smart Display Bluetooth setup completion: clear and verify the persistent Reconfigure flag and one-shot request before Bluetooth teardown/restart, and synchronize the in-memory system mode. Keep the provisioning channel available if the exit cannot be saved. WPS also checks the finalization result before restarting. Production-method host regressions pass for display first-time/Reconfigure, BOOT modes, BLE/classic variants and storage failures. Maintainer confirmed Smart Display S3 tests after this fix and the temporary-screen correction.

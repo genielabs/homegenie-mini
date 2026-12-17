@@ -67,6 +67,10 @@ namespace Automation {
     public:
         static bool IsScheduling(time_t date, String& cronExpression);
 
+        // Civil timestamps encode wall-clock fields on a uniform calendar.
+        // Only resolveCivil() produces an actual UTC instant.
+        static time_t civilTimestamp(struct tm local);
+        static time_t resolveCivil(time_t civil);
         static time_t normalizeStartTime(time_t timestamp);
         static time_t normalizeEndTime(time_t timestamp);
 
@@ -76,13 +80,11 @@ namespace Automation {
 
     private:
         static void collect(LinkedList<time_t>&, time_t, time_t, const String&, int);
-        static void evaluate(LinkedList<time_t>&, time_t, time_t, time_t, time_t, String, int);
+        struct SolarDay;
+        static void evaluate(LinkedList<time_t>&, time_t, time_t, time_t, time_t, String, int, SolarDay&);
         static LinkedList<time_t>* evalNodes(EvalNode* currentNode);
         static void getNextOccurrences(LinkedList<time_t>& occurrences, time_t dateStart, time_t dateEnd, const String& cronExpression);
         static void removeWhiteSpaces(String& s);
-        static void handleSunrise(EvalNode* evalNode, time_t dateStart, time_t dateEnd, time_t addMinutes);
-        static void handleSunset(EvalNode* evalNode, time_t dateStart, time_t dateEnd, time_t addMinutes);
-        static void handleSolarNoon(EvalNode* evalNode, time_t dateStart, time_t dateEnd, time_t addMinutes);
         static int occurrencesCompare(time_t& a, time_t& b) {
             return a == b ? 0 : a > b ? 1 : -1;
         }

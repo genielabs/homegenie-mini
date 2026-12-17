@@ -106,7 +106,15 @@ void Config::handleConfigCommand(String &message) {
     }
     if (message.startsWith("#CONFIG:system-zone-id ")) {
         String zoneId = message.substring(23);
+        if (preferences.getString(CONFIG_KEY_system_zone_id, "") != zoneId)
+            preferences.putString(CONFIG_KEY_system_zone_rule, "");
         preferences.putString(CONFIG_KEY_system_zone_id, zoneId);
+    }
+    if (message.startsWith("#CONFIG:system-zone-rule ")) {
+        String rule = message.substring(sizeof("#CONFIG:system-zone-rule ") - 1);
+        rule.trim();
+        if (rule.isEmpty() || ZoneRule::valid(rule.c_str()))
+            preferences.putString(CONFIG_KEY_system_zone_rule, rule);
     }
     if (message.startsWith("#CONFIG:system-zone-offset ")) {
         int utcOffset = message.substring(27).toInt(); // minutes

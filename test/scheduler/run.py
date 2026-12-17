@@ -14,7 +14,7 @@ repo = here.parents[1]
 flags = ["-DCRON_USE_LOCAL_TIME", "-DCRON_DISABLE_YEARS"]
 with tempfile.TemporaryDirectory() as work:
     tmp = Path(work)
-    for filename in ("ExtendedCron.cpp", "ExtendedCron.h"):
+    for filename in ("ExtendedCron.cpp", "ExtendedCron.h", "SolarTime.h"):
         shutil.copy(repo / "src/automation" / filename, tmp)
     for header in ("Config.h", "Utility.h", "SolarCalculator.h", "Scheduler.h"):
         (tmp / header).write_text('#include "host.h"\n')
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as work:
                    cwd=tmp, check=True)
     exe = tmp / ("scheduler.exe" if os.name == "nt" else "scheduler")
     subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", *flags,
-                    "-I", tmp, "-I", here, "-I", repo, "-I", repo / "lib/LinkedList",
+                    "-I", tmp, "-I", here, "-I", repo / "src", "-I", repo, "-I", repo / "lib/LinkedList",
                     "ExtendedCron.cpp", here / "test.cpp", "cron.o", "-o", exe],
                    cwd=tmp, check=True)
     subprocess.run([exe], cwd=tmp, check=True)

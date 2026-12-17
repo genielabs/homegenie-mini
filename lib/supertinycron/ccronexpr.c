@@ -525,6 +525,18 @@ static int find_day_condition(struct tm* calendar, uint8_t* days_of_month, int8_
     return 0;
 }
 
+int cron_matches_day(cron_expr* expr, struct tm* date) {
+    int day = -1;
+#ifndef CRON_DISABLE_YEARS
+    int year = date->tm_year + YEAR_OFFSET - CRON_MIN_YEARS;
+    if (!cron_get_bit(expr->years, EXPR_YEARS_LENGTH * 8 - 1) &&
+        (year < 0 || year >= CRON_MAX_YEARS - CRON_MIN_YEARS || !cron_get_bit(expr->years, year))) return 0;
+#endif
+    return cron_get_bit(expr->months, date->tm_mon) &&
+           !find_day_condition(date, expr->days_of_month, expr->day_in_month, date->tm_mday,
+                               expr->days_of_week, date->tm_wday, expr->flags, &day);
+}
+
 static int find_day(struct tm* calendar, uint8_t* days_of_month, int8_t* dim, int dom, uint8_t* days_of_week, int dow, uint8_t* flags, uint8_t* resets, int offset) {
     int day = -1, year = calendar->tm_year, month = calendar->tm_mon;
     unsigned int count = 0, max = 366;

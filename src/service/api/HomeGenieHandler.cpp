@@ -107,12 +107,8 @@ namespace Service { namespace API {
                         } else if (schedule->oneTime) {
                             auto clock = homeGenie->getNetManager().getTimeClient();
                             time_t now = clock->getNTPClient().getEpochTime();
-                            struct tm local;
-                            char minute[17];
-                            localtime_r(&now, &local);
                             if (!(clock->isTimeSet() || clock->getNTPClient().isUpdated()) ||
-                                !Scheduler::formatLocalMinute(minute, local) ||
-                                strcmp(schedule->oneTimeMinute.c_str(), minute) <= 0)
+                                schedule->oneTimeDue <= now)
                                 errorResponse = "Choose a valid future date and time.";
                             else if (schedule->cronExpression.isEmpty())
                                 errorResponse = "A cron expression is required.";
@@ -215,7 +211,7 @@ namespace Service { namespace API {
                 int year, month, day, hour, min, sec;
                 if (sscanf(dateStart.c_str(), "%d-%d-%d %d:%d:%d", &year, &month, &day, &hour, &min, &sec) == 6)
                 {
-                    struct tm t;
+                    struct tm t{};
                     time_t start, end;
 
                     t.tm_year = year - 1900; // Year - 1900
@@ -224,9 +220,11 @@ namespace Service { namespace API {
                     t.tm_hour = hour;
                     t.tm_min = min;
                     t.tm_sec = sec;
-                    t.tm_isdst = -1;         // Is DST on? 1 = yes, 0 = no, -1 = unknown
-
-                    start = mktime(&t);
+                    start = ExtendedCron::resolveCivil(ExtendedCron::civilTimestamp(t));
+                    if (start == time_t(-1)) {
+                        responseCallback->writeAll("[]");
+                        return true;
+                    }
                     end = start + (hours * 60 * 60) - 60;
 
                     auto list = ExtendedCron::getScheduling(start, end, cronExpression);
@@ -498,7 +496,8 @@ namespace Service { namespace API {
                     obj["timeZoneId"] = Config::zone.id;
                     obj["timeZone"] = Config::zone.description;
                     obj["name"] = Config::zone.name;
-                    obj["utcOffset"] = Config::zone.offset;
+                    obj["timeZoneRule"] = Config::zone.rule;
+                    obj["utcOffset"] = Config::utcOffset(Net::TimeClient::getNTPClient().getEpochTime());
                     obj["latitude"] = Config::zone.latitude;
                     obj["longitude"] = Config::zone.longitude;
                     String output;
@@ -516,18 +515,31 @@ namespace Service { namespace API {
                             && doc.containsKey("latitude")
                             && doc.containsKey("longitude")) {
 
-                            Config::zone.id = doc["timeZoneId"].as<String>();
+                            const char* zoneId = doc["timeZoneId"] | "";
+                            // Old clients send only the offset. Keep an existing rule only
+                            // for the same zone. An explicit empty string selects fixed time.
+                            const bool hasRule = doc.containsKey("timeZoneRule");
+                            const bool keepRule = !hasRule && Config::zone.id == zoneId;
+                            const char* rule = keepRule ? Config::zone.rule.c_str() : "";
+                            if (hasRule) rule = doc["timeZoneRule"].as<const char*>();
+                            int offset = doc["utcOffset"] | Config::zone.offset;
+                            if (!rule || (hasRule && doc["timeZoneRule"].as<JsonString>().size() != strlen(rule)) ||
+                                offset < -840 || offset > 840 || !Config::applyTimezone(rule, offset)) {
+                                responseCallback->writeAll(R"({"ResponseStatus":"ERROR","ResponseMessage":"Invalid time zone or unavailable timezone configuration"})");
+                                return true;
+                            }
+                            if (!keepRule) Config::zone.rule = rule;
+                            Config::zone.id = zoneId;
+                            Config::zone.offset = offset;
                             Config::zone.description = doc["timeZone"].as<String>();
                             Config::zone.name = doc["name"].as<String>();
                             Config::zone.latitude = doc["latitude"].as<float>();
                             Config::zone.longitude = doc["longitude"].as<float>();
-                            if (doc.containsKey("utcOffset")) {
-                                Config::zone.offset = doc["utcOffset"].as<int>();
-                            }
 
                             Preferences preferences;
                             preferences.begin(CONFIG_SYSTEM_NAME, false);
 
+                            preferences.putString(CONFIG_KEY_system_zone_rule, Config::zone.rule);
                             preferences.putString(CONFIG_KEY_system_zone_id, Config::zone.id);
                             preferences.putString(CONFIG_KEY_system_zone_description, Config::zone.description);
                             preferences.putString(CONFIG_KEY_system_zone_name, Config::zone.name);
@@ -536,9 +548,9 @@ namespace Service { namespace API {
                             preferences.putInt(CONFIG_KEY_system_zone_offset, Config::zone.offset);
 
                             preferences.end();
-
-                            // set new timezone
-                            Config::updateTimezone();
+#ifndef DISABLE_AUTOMATION
+                            Scheduler::refreshTimeZone();
+#endif
 
                             responseCallback->writeAll(ApiHandlerResponseText::OK);
                             return true;
@@ -725,8 +737,11 @@ namespace Service { namespace API {
         obj["Platform"] = BUILD_PLATFORM;
         obj["TimeZoneId"] = Config::zone.id;
         obj["TimeZone"] = Config::zone.description;
-        obj["UtcOffset"] = Config::zone.offset;
-        obj["LocalTime"] = homeGenie->getNetManager().getTimeClient()->getNTPClient().getFormattedDate();
+        auto& clock = Net::TimeClient::getNTPClient();
+        const auto instant = clock.getEpochTime();
+        obj["TimeZoneRule"] = Config::zone.rule;
+        obj["UtcOffset"] = Config::utcOffset(instant);
+        obj["LocalTime"] = clock.getFormattedDate(instant);
         obj["Configuration"] = doc.add<JsonObject>();
         // Default group name
         String defaultGroupName = Config::getSetting(CONFIG_KEY_device_group, "Dashboard");
